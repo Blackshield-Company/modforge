@@ -7,7 +7,7 @@ Free Skyrim Special Edition load-order and conflict checker for Linux. Point it 
 Modforge is free. Donations are optional. No feature is gated. There is no license check, no paid tier, and no rule pack for sale. The binary is complete without a donation.
 
 Author: synthalorian
-Contact: blackshield@mail.grokbot.com
+Contact: carter@blackshield.studio
 License: Apache-2.0
 
 ## Build
