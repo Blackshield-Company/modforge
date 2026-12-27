@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Free Skyrim-on-Linux load order and conflict checker"
 readme = "README.md"
 license = {text = "Apache-2.0"}
-authors = [{name = "synthalorian", email = "blackshield@mail.grokbot.com"}]
+authors = [{name = "synthalorian", email = "carter@blackshield.studio"}]
 requires-python = ">=3.9"
 keywords = ["skyrim", "modding", "linux"]
 classifiers = [
