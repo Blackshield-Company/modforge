@@ -47,6 +47,28 @@ class LoadOrderTests(unittest.TestCase):
             names, _source = read_order(data, data / "plugins.txt", None)
             self.assertEqual(names, ["Skyrim.esm", "Child.esp"])
 
+    def test_plugins_txt_encoding_edge_cases(self):
+        from tempfile import TemporaryDirectory
+
+        text = "*One.esp\n*Two.esp\n"
+        variants = {
+            "utf8-nul.txt": text.encode("utf-8")[:-1] + b"\x00\n",
+            "utf16le-tail-nul.txt": text.encode("utf-8").replace(b"\n", b"\x00\n"),
+            "utf16be-no-bom.txt": text.encode("utf-16-be"),
+            "utf16le-bom-odd-tail.txt": b"\xff\xfe" + text.encode("utf-16-le") + b"\x00",
+            "utf16le-no-bom-odd-tail.txt": text.encode("utf-16-le") + b"\x00",
+        }
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "Data"
+            data.mkdir()
+            for label, payload in variants.items():
+                with self.subTest(label=label):
+                    path = root / f"{label}.txt"
+                    path.write_bytes(payload)
+                    names, _source = read_order(data, path, None)
+                    self.assertEqual(names, ["One.esp", "Two.esp"])
+
 
 class CheckTests(unittest.TestCase):
     def test_each_check(self):

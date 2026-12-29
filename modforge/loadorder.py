@@ -10,12 +10,24 @@ PLUGIN_SUFFIXES = {".esp", ".esm", ".esl"}
 def read_text(path):
     raw = Path(path).read_bytes()
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        text = raw.decode("utf-16")
-    elif b"\x00" in raw[:200]:
-        text = raw.decode("utf-16-le")
+        if len(raw) % 2:
+            raw = raw[:-1]
+        text = raw.decode("utf-16", errors="replace")
     else:
-        text = raw.decode("utf-8-sig", errors="replace")
-    return text.lstrip("\ufeff")
+        sample = raw[:200]
+        even_nuls = sum(1 for byte in sample[0::2] if byte == 0)
+        odd_nuls = sum(1 for byte in sample[1::2] if byte == 0)
+        if odd_nuls >= 2 and odd_nuls * 4 >= len(sample) and odd_nuls > even_nuls * 2:
+            if len(raw) % 2:
+                raw = raw[:-1]
+            text = raw.decode("utf-16-le", errors="replace")
+        elif even_nuls >= 2 and even_nuls * 4 >= len(sample) and even_nuls > odd_nuls * 2:
+            if len(raw) % 2:
+                raw = raw[:-1]
+            text = raw.decode("utf-16-be", errors="replace")
+        else:
+            text = raw.decode("utf-8-sig", errors="replace")
+    return text.replace("\x00", "").lstrip("\ufeff")
 
 
 def _plugin_name(token):
