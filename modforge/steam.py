@@ -64,28 +64,37 @@ def parse_vdf(text):
             raise ValueError(f"unexpected character in vdf at {i}")
         return text[start:i]
 
+    def parse_members(closing):
+        nonlocal i
+        obj = {}
+        while True:
+            skip()
+            if i >= n:
+                if closing:
+                    raise ValueError("unterminated object in vdf")
+                return obj
+            if text[i] == "}":
+                if not closing:
+                    raise ValueError(f"unexpected closing brace in vdf at {i}")
+                i += 1
+                return obj
+            key = parse_string()
+            obj[key] = parse_value()
+
     def parse_value():
         nonlocal i
         skip()
         if i < n and text[i] == "{":
             i += 1
-            obj = {}
-            while True:
-                skip()
-                if i >= n:
-                    raise ValueError("unterminated object in vdf")
-                if text[i] == "}":
-                    i += 1
-                    return obj
-                key = parse_string()
-                obj[key] = parse_value()
+            return parse_members(True)
         return parse_string()
 
     skip()
-    if i < n and text[i] == "{":
+    if i >= n:
+        raise ValueError("unexpected end of vdf")
+    if text[i] == "{":
         return parse_value()
-    key = parse_string()
-    return {key: parse_value()}
+    return parse_members(False)
 
 
 def default_steam_roots():
@@ -114,6 +123,7 @@ def _unique(paths):
 
 
 def paths_from_vdf(vdf_path):
+    vdf_path = Path(vdf_path)
     text = vdf_path.read_text(encoding="utf-8-sig", errors="replace")
     data = parse_vdf(text)
     root = data
@@ -232,7 +242,11 @@ def find_lists_in_prefix(prefix, appid):
     known = LOCAL_NAME.get(appid)
     preferred = []
     fallback_dirs = []
-    for user in sorted(users.iterdir(), key=lambda p: p.name.casefold()):
+    try:
+        user_entries = sorted(users.iterdir(), key=lambda p: p.name.casefold())
+    except OSError:
+        return None, None
+    for user in user_entries:
         if not user.is_dir() or user.name.casefold() == "public":
             continue
         local = user / "AppData" / "Local"
@@ -240,7 +254,11 @@ def find_lists_in_prefix(prefix, appid):
             preferred.append(local / known)
             preferred.append(user / "Documents" / "My Games" / known)
         if local.is_dir():
-            for child in sorted(local.iterdir(), key=lambda p: p.name.casefold()):
+            try:
+                children = sorted(local.iterdir(), key=lambda p: p.name.casefold())
+            except OSError:
+                continue
+            for child in children:
                 if child.is_dir():
                     fallback_dirs.append(child)
     plugins = None

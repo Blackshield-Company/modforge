@@ -2,6 +2,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -9,7 +10,13 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import build_plugin
 from modforge.cli import main
-from modforge.steam import discover, parse_vdf
+from modforge.steam import (
+    discover,
+    find_lists_in_prefix,
+    libraries_from,
+    parse_vdf,
+    paths_from_vdf,
+)
 
 
 class SteamTests(unittest.TestCase):
@@ -20,6 +27,57 @@ class SteamTests(unittest.TestCase):
         root = data["libraryfolders"]
         self.assertEqual(root["0"]["path"], "/opt/steam lib")
         self.assertIn("489830", root["0"]["apps"])
+
+    def test_unbraced_libraryfolders_keeps_all_libraries(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            steam = root / "steam"
+            apps = steam / "steamapps"
+            apps.mkdir(parents=True)
+            lib1 = root / "lib one"
+            lib2 = root / "lib two"
+            lib1.mkdir()
+            lib2.mkdir()
+            vdf = apps / "libraryfolders.vdf"
+
+            for content in (
+                f'"1"\t"{lib1}"\n"2"\t"{lib2}"\n',
+                f'"TimeNextStatsReport"\t"0"\n"1"\t"{lib1}"\n"2"\t"{lib2}"\n',
+            ):
+                with self.subTest(content=content):
+                    vdf.write_text(content, encoding="utf-8")
+                    libs = libraries_from(vdf)
+                    self.assertIn(lib1, libs)
+                    self.assertIn(lib2, libs)
+                    self.assertIn(steam, libs)
+                    direct = paths_from_vdf(str(vdf))
+                    self.assertIn(lib1, direct)
+                    self.assertIn(lib2, direct)
+
+    def test_find_lists_in_prefix_tolerates_unreadable_dirs(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            prefix = Path(tmp) / "compatdata" / "489830"
+            users = prefix / "pfx" / "drive_c" / "users"
+            local = users / "steamuser" / "AppData" / "Local"
+            skyrim_local = local / "Skyrim Special Edition"
+            skyrim_local.mkdir(parents=True)
+            (skyrim_local / "plugins.txt").write_text("*One.esp\n", encoding="utf-8")
+
+            original_iterdir = Path.iterdir
+
+            for blocked, expected_plugins in ((users, None), (local, skyrim_local / "plugins.txt")):
+                def guarded_iterdir(self, _blocked=blocked):
+                    if self == _blocked:
+                        raise PermissionError("denied")
+                    return original_iterdir(self)
+
+                with self.subTest(blocked=blocked.name), mock.patch.object(Path, "iterdir", guarded_iterdir):
+                    plugins, _loadorder = find_lists_in_prefix(prefix, 489830)
+                    self.assertEqual(plugins, expected_plugins)
 
     def test_old_libraryfolders_and_default_appid(self):
         from tempfile import TemporaryDirectory
