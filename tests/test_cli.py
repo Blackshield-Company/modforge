@@ -5,6 +5,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -12,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import build_plugin
 from modforge.cli import main
+from modforge.report import short_path
 
 
 def run(argv):
@@ -187,6 +189,91 @@ class CliTests(unittest.TestCase):
             self.assertEqual(report["appid"], 123456)
             self.assertEqual(report["plugins"][0]["file"], "Plain.esp")
             self.assertIsNone(report["prefix"])
+
+
+    def test_missing_explicit_list_paths_rejected(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "Data"
+            data.mkdir()
+            build_plugin.write_plugin(data / "On.esp", records=[])
+            rules = root / "rules.json"
+            write_rules(rules, [])
+            bad_targets = [root / "missing.txt", data]
+            for flag in ("--plugins", "--loadorder"):
+                for target in bad_targets:
+                    with self.subTest(flag=flag, target=str(target)):
+                        code, out, err = run(
+                            ["--data", str(data), "--rules", str(rules), flag, str(target), "--json"]
+                        )
+                        self.assertEqual(code, 2)
+                        self.assertIn("not found", err)
+                        self.assertEqual(out, "")
+
+    def test_export_write_failure_does_not_claim_exported(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "game" / "Data"
+            data.mkdir(parents=True)
+            build_plugin.write_plugin(data / "Solo.esp", records=[])
+            (data / "plugins.txt").write_text("*Solo.esp\n", encoding="utf-8")
+            rules = root / "rules.json"
+            write_rules(rules, [])
+            blocked = root / "existing_dir"
+            blocked.mkdir()
+
+            for extra in (["--json"], []):
+                with self.subTest(extra=extra):
+                    code, out, err = run(
+                        ["--data", str(data), "--rules", str(rules), "--export", str(blocked), *extra]
+                    )
+                    self.assertEqual(code, 2)
+                    self.assertIn("cannot write export", err)
+                    self.assertTrue(blocked.is_dir())
+                    if extra:
+                        self.assertNotIn("exported", json.loads(out))
+                    else:
+                        self.assertNotIn("exported:", out)
+
+            ok_dest = root / "ok.json"
+            code, out, err = run(
+                ["--data", str(data), "--rules", str(rules), "--export", str(ok_dest), "--json"]
+            )
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["exported"], str(ok_dest.resolve()))
+            self.assertEqual(json.loads(ok_dest.read_text(encoding="utf-8"))["exported"], str(ok_dest.resolve()))
+
+    def test_load_order_read_error_returns_2(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "Data"
+            data.mkdir()
+            build_plugin.write_plugin(data / "One.esp", records=[])
+            (data / "plugins.txt").write_text("*One.esp\n", encoding="utf-8")
+            rules = root / "rules.json"
+            write_rules(rules, [])
+
+            with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("denied")):
+                code, out, err = run(["--data", str(data), "--rules", str(rules), "--json"])
+            self.assertEqual(code, 2)
+            self.assertIn("cannot read load order", err)
+            self.assertEqual(out, "")
+
+    def test_short_path_limits(self):
+        text = "abcdefghij"
+        self.assertEqual(short_path(text, 10), text)
+        self.assertEqual(short_path(text, 9), "...efghij")
+        self.assertEqual(short_path(text, 3), "...")
+        self.assertEqual(short_path(text, 2), "..")
+        self.assertEqual(short_path(text, 1), ".")
+        self.assertEqual(short_path(text, 0), "")
+        self.assertEqual(short_path(text, -1), "")
 
 
 if __name__ == "__main__":

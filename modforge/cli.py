@@ -84,7 +84,7 @@ def run(args):
             return 2
         try:
             rules = load_rules(args.rules)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             print(f"modforge: {exc}", file=sys.stderr)
             return 2
     else:
@@ -92,7 +92,7 @@ def run(args):
         if rules_path.is_file():
             try:
                 rules = load_rules(rules_path)
-            except ValueError as exc:
+            except (ValueError, OSError) as exc:
                 print(f"modforge: {exc}", file=sys.stderr)
                 return 2
         else:
@@ -128,6 +128,13 @@ def run(args):
         print(f"modforge: mods folder not found: {args.mods}", file=sys.stderr)
         return 2
 
+    if args.plugins is not None and not args.plugins.is_file():
+        print(f"modforge: plugins.txt not found: {args.plugins}", file=sys.stderr)
+        return 2
+    if args.loadorder is not None and not args.loadorder.is_file():
+        print(f"modforge: loadorder.txt not found: {args.loadorder}", file=sys.stderr)
+        return 2
+
     plugins_path = args.plugins
     loadorder_path = args.loadorder
     if plugins_path is None or loadorder_path is None:
@@ -140,7 +147,11 @@ def run(args):
     search_dirs = []
     if args.mods is not None and args.mods.is_dir():
         search_dirs = [child for child in args.mods.iterdir() if child.is_dir()]
-    order, source = read_order(data, plugins_path, loadorder_path, search_dirs)
+    try:
+        order, source = read_order(data, plugins_path, loadorder_path, search_dirs)
+    except (OSError, UnicodeError) as exc:
+        print(f"modforge: cannot read load order: {exc}", file=sys.stderr)
+        return 2
     mod_roots = collect_mod_roots(data, args.mods)
     analysis = analyze(data, order, rules, mod_roots=mod_roots, search_dirs=search_dirs)
     report = {
@@ -168,18 +179,19 @@ def run(args):
             rendered = render_json(report) if args.json else render_text(report)
             sys.stdout.write(rendered)
             return 2
-        report["exported"] = str(args.export.resolve())
-
-    rendered = render_json(report) if args.json else render_text(report)
-    if args.export is not None:
         try:
             dest = args.export.resolve()
+            report["exported"] = str(dest)
+            exported_render = render_json(report) if args.json else render_text(report)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(rendered, encoding="utf-8")
+            dest.write_text(exported_render, encoding="utf-8")
         except OSError as exc:
+            report.pop("exported", None)
             print(f"modforge: cannot write export: {exc}", file=sys.stderr)
-            sys.stdout.write(rendered)
+            sys.stdout.write(render_json(report) if args.json else render_text(report))
             return 2
+
+    rendered = render_json(report) if args.json else render_text(report)
     sys.stdout.write(rendered)
     if analysis["summary"]["hard"]:
         return 1

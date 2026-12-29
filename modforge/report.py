@@ -3,8 +3,12 @@ import json
 
 def short_path(path, limit=42):
     text = str(path)
+    if limit <= 0:
+        return ""
     if len(text) <= limit:
         return text
+    if limit <= 3:
+        return "." * limit
     return "..." + text[-(limit - 3) :]
 
 
