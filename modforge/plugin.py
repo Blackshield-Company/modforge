@@ -48,11 +48,11 @@ def iter_subrecords(data):
                 return
             size = struct.unpack_from("<I", data, i)[0]
             i += 4
-            if i + 6 > n:
+            if i + 4 > n:
                 return
-            typ, _declared = struct.unpack_from("<4sH", data, i)
-            i += 6
-        if size < 0 or i + size > n:
+            (typ,) = struct.unpack_from("<4s", data, i)
+            i += 4
+        if i + size > n:
             return
         yield typ, data[i : i + size]
         i += size
@@ -93,7 +93,11 @@ def _walk(buf, off, end):
             declared = struct.unpack_from("<I", data, 0)[0]
             if declared > MAX_DECOMPRESSED:
                 raise ValueError(f"compressed record too large at {off:#x}")
-            data = zlib.decompress(data[4:])
+            decomp = zlib.decompressobj()
+            raw = decomp.decompress(data[4:], declared + 1)
+            if len(raw) != declared or not decomp.eof:
+                raise ValueError(f"compressed record size mismatch at {off:#x}")
+            data = raw
         records.append(
             Record(
                 type=rtype.decode("ascii", "replace"),
