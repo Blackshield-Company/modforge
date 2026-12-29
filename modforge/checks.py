@@ -31,7 +31,7 @@ def load_rules(path):
         return {"vanilla": vanilla, "by_file": by_file, "path": None}
     path = Path(path)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"rules file is not valid JSON: {path}") from exc
     if not isinstance(data, dict):
@@ -358,6 +358,9 @@ def analyze(data_dir, order, rules, mod_roots=None, search_dirs=None):
 
     claimed = {}
     for item in loaded:
+        plugin = item["plugin"]
+        if plugin is None or plugin.parse_error:
+            continue
         if item["prefix"]:
             claimed.setdefault(item["prefix"].casefold(), []).append(item)
     for key, group in claimed.items():

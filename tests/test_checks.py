@@ -214,6 +214,41 @@ class CheckTests(unittest.TestCase):
             self.assertEqual(report["plugins"][1]["result"], "ok  ESL")
             self.assertEqual(report["plugins"][1]["hedr_records"], 2)
 
+    def test_unparseable_plugin_does_not_claim_prefix(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            data = Path(tmp) / "Data"
+            data.mkdir()
+            build_plugin.write_plugin(
+                data / "Clean.esp",
+                records=[rec("GLOB", 0x00000801, "SSR_One")],
+            )
+            (data / "Broken.esp").write_bytes(b"NOTTES4" + b"\x00" * 32)
+            rules = rules_empty()
+            rules["by_file"]["broken.esp"] = {"file": "Broken.esp", "prefix": "SSR_"}
+
+            report = analyze(data, ["Clean.esp", "Broken.esp"], rules, mod_roots=[])
+            codes = {issue["code"] for issue in report["issues"]}
+            self.assertIn("parse_error", codes)
+            self.assertNotIn("duplicate_prefix", codes)
+            clean = next(row for row in report["plugins"] if row["file"] == "Clean.esp")
+            self.assertEqual(clean["result"], "ok")
+
+    def test_load_rules_accepts_utf8_bom(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rules.json"
+            payload = {
+                "vanilla": ["Skyrim.esm"],
+                "plugins": [{"file": "Clean.esp", "prefix": "CLN_", "edits_vanilla": False}],
+            }
+            path.write_bytes(json.dumps(payload).encode("utf-8-sig"))
+            rules = load_rules(path)
+            self.assertEqual(rules["vanilla"], ["Skyrim.esm"])
+            self.assertIn("clean.esp", rules["by_file"])
+
     def test_series_rules_file(self):
         rules = load_rules(ROOT / "rules" / "series.json")
         self.assertEqual(len(rules["by_file"]), 10)
